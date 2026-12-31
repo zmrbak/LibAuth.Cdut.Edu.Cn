@@ -9,7 +9,7 @@ namespace LibAuth.Cdut.Edu.Cn.Application.Readers.Queries.GetReaderDetail;
 /// <summary>
 /// 只读查询 LSP 详细读者信息：按读者账号固定查询基础信息（<c>containAttr=true</c>）与
 /// 读者扩展字段列表（文档 6.4），并实时查询论文系统提交状态，合并为 <see cref="ReaderDetailDto"/>，不执行任何写操作。
-/// 两块 LSP 数据分别携带实际从 LSP 拉取的 UTC 时间；论文查询不缓存，失败时降级为空不影响详情展示。
+/// 两块 LSP 数据分别携带实际从 LSP 拉取的时间（以中国时间 UTC+8 展示）；论文查询不缓存，失败时降级为空不影响详情展示。
 /// </summary>
 public sealed class GetReaderDetailQueryHandler(
     IReaderInfoGateway readerInfoGateway,
@@ -18,6 +18,9 @@ public sealed class GetReaderDetailQueryHandler(
     ILogger<GetReaderDetailQueryHandler> logger)
     : IRequestHandler<GetReaderDetailQuery, ApiResponse<ReaderDetailDto>>
 {
+    // 中国标准时间（UTC+8，无夏令时）；仅调整显示偏移，绝对时刻不变。
+    private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
+
     public async Task<ApiResponse<ReaderDetailDto>> Handle(
         GetReaderDetailQuery request,
         CancellationToken cancellationToken)
@@ -61,8 +64,11 @@ public sealed class GetReaderDetailQueryHandler(
         return new ApiResponse<ReaderDetailDto>(
             ApiResponseCodes.Success,
             ApiResponseCodes.SuccessMessage,
-            new ReaderDetailDto(info, infoFetchedAt, extendFetchedAt));
+            new ReaderDetailDto(info, ToChinaTime(infoFetchedAt), ToChinaTime(extendFetchedAt)));
     }
+
+    private static DateTimeOffset? ToChinaTime(DateTimeOffset? value)
+        => value?.ToOffset(ChinaOffset);
 
     /// <summary>
     /// 实时查询论文系统提交状态并写入读者基础信息；仅当论文系统返回的学工号/姓名与读者匹配时才赋值，

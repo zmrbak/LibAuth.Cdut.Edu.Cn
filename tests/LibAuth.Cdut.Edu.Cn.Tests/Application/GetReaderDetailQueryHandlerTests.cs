@@ -211,8 +211,11 @@ public class GetReaderDetailQueryHandlerTests
             .Handle(Query(), CancellationToken.None);
 
         Assert.Equal(ApiResponseCodes.Success, response.Code);
-        Assert.Equal(infoFetchedAt, response.Data!.ReaderInfoFetchedAt);
-        Assert.Equal(extendFetchedAt, response.Data.ExtendFieldsFetchedAt);
+        // 以中国时间 UTC+8 展示，绝对时刻不变。
+        Assert.Equal(TimeSpan.FromHours(8), response.Data!.ReaderInfoFetchedAt!.Value.Offset);
+        Assert.Equal(infoFetchedAt, response.Data.ReaderInfoFetchedAt.Value.ToUniversalTime());
+        Assert.Equal(TimeSpan.FromHours(8), response.Data.ExtendFieldsFetchedAt!.Value.Offset);
+        Assert.Equal(extendFetchedAt, response.Data.ExtendFieldsFetchedAt.Value.ToUniversalTime());
     }
 
     [Fact]
