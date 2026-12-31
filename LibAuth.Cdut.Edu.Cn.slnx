@@ -4,8 +4,6 @@
     <Project Path="src/LibAuth.Cdut.Edu.Cn.Application/LibAuth.Cdut.Edu.Cn.Application.csproj" />
     <Project Path="src/LibAuth.Cdut.Edu.Cn.Domain/LibAuth.Cdut.Edu.Cn.Domain.csproj" />
     <Project Path="src/LibAuth.Cdut.Edu.Cn.Infrastructure/LibAuth.Cdut.Edu.Cn.Infrastructure.csproj" />
-  </Folder>
-  <Folder Name="/src2/">
     <Project Path="src/Graduate.Leave.Adapter/Graduate.Leave.Adapter.csproj" Id="8d7b66f5-e82e-4266-bf42-959964fe3f0c" />
   </Folder>
   <Folder Name="/tests/">

@@ -66,6 +66,7 @@ Adapter 主要配置节：
 | `LeaveAdapter:GraduationBaseUrl` | 下游主 Api 基地址（提供 `/Graduation`） |
 | `LeaveAdapter:ApiKey` | 学校离校系统请求密钥（对应 `n3`） |
 | `IpWhitelist:Policies:GetLibUsersLX` | 来源 IP 白名单规则 |
+| `Urls` | 对外 HTTP 监听地址（如 `appsettings.Production.json` 的 `http://0.0.0.0:5003`），由前置容错代理接管，见 4.4 |
 
 ### 2.3 启动与测试
 
@@ -173,12 +174,12 @@ GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useC
 | 参数 | 说明 |
 | --- | --- |
 | `n1` | 学工号（`studentNumber`） |
-| `n2` | 姓名（`studentName`）；兼容老系统以 `\xNN` 字节转义传入的中文（如 `\xE6\x9D\xA8\xE9\xB9\x8F` → 「杨鹏」），由 `HexEscapeDecoder` 按 UTF-8 还原；标准 URL 编码中文同样支持 |
+| `n2` | 姓名（`studentName`）；支持三种中文形式：标准 URL 百分号编码（如 `%E8%A2%81%E7%8E%A5`）、`\xNN` 字节转义（如 `\xE6\x9D\xA8\xE9\xB9\x8F` → 「杨鹏」，由 `HexEscapeDecoder` 还原）、以及裸 UTF-8 字节（由前置容错代理自动编码，见 4.4） |
 | `n3` | 请求密钥，须等于 `LeaveAdapter:ApiKey` |
 | `n4` | `1` → `mode=normal`，`2` → `mode=withoutThesis`；其它值参数异常 |
 | `useCache` | 默认 `true`，透传下游 |
 
-> 注意：姓名需做 URL 编码（百分号编码或 `\xNN` 转义形式）；HTTP 请求行中不允许裸非 ASCII 字节，否则会在 Kestrel 解析阶段直接返回 400，无法到达应用。
+> 学工号/姓名长度校验交由上游 `/Graduation`，Adapter 仅校验专属的 `n3` 密钥与 `n4` 模式，其余参数直接透传。
 
 ### 4.2 响应（原 ASMX 格式，HTTP 200）
 
@@ -198,9 +199,21 @@ GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useC
 - `Services/LeaveAdapterResponseFactory`：集中 ASMX 响应文案与下游→ASMX 映射
 - `Services/HexEscapeDecoder`：`\xNN` 字节转义还原
 - `Services/GraduationDownstream` / `IGraduationDownstream`：下游 HTTP 调用
+- `Services/HttpContextClientIpResolver` / `IClientIpResolver`：nginx 反代场景客户端 IP 解析（规范化代理头、端口、IPv6、`::ffff:`）
 - `Filters/IpWhitelistAttribute` + `Security/`：来源 IP 白名单（规则支持精确 IP/CIDR/通配符/区间/IPv6）
-- `Http/InboundTrafficLoggingMiddleware` / `Http/HttpTrafficLoggingHandler`：入站与出站流量日志
+- `Http/InboundTrafficLoggingMiddleware` / `Http/HttpTrafficLoggingHandler`：入站与出站流量日志（不含请求头）
+- `Http/` 下容错前置代理 5 组件：`RawRequestLineSanitizer`、`ListenAddressParser`、`TolerantFrontendOptions`、`TolerantHttpFrontend`、`TolerantHttpFrontendHostedService`（见 4.4）
 - `DependencyInjection.cs`：按职责分组的 DI 注册扩展
+
+### 4.4 裸 UTF-8 字节 URL 自动适配
+
+学校老系统可能把中文姓名以裸 UTF-8 字节直接拼进 URL（未做百分号编码）。HTTP 请求行按 RFC 只允许 ASCII，Kestrel 在解析阶段即返回 `400`（请求到不了应用），因此 Adapter 内置**前置容错 TCP 代理**自动兼容，无需改动客户端或 nginx：
+
+- 启动时从 `Urls` 解析对外 HTTP 端点（如 `appsettings.Production.json` 的 `http://0.0.0.0:5003`），分配一个空闲回环端口给 Kestrel；对外端口由前置代理接管，启动日志形如 `容错前置代理已启动：0.0.0.0:5003 -> 127.0.0.1:<随机端口>`
+- 代理逐字节读取请求行，仅把 `request-target` 中 `>= 0x80` 的裸字节转成 `%XX`（已编码 `%XX` 与纯 ASCII 幂等不变），再转发给内部 Kestrel；请求头、请求体、响应双向透传
+- 仅适用于明文 HTTP/1.x（TLS 由 Nginx 终止）；未配置 `Urls` 或首个地址为 `https://` 时不启用，回退 Kestrel 直连
+
+也可改用 **nginx Lua** 在 `rewrite_by_lua` 阶段完成编码（少一跳本地转发、改动集中在 nginx，需 nginx 编译 `lua_nginx_module`）：用 `ngx.req.get_uri_args` + `ngx.escape_uri` + `ngx.req.set_uri_args` 对含裸高字节的参数值重编码，并加快速路径 `request_uri:find("[\128-\255]")` 使纯 ASCII 请求零开销。两种方案对已编码请求均幂等，可择一使用；并存亦不冲突。
 
 ---
 
@@ -234,7 +247,10 @@ GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useC
 
 - 配置键优先匹配 `{控制器名}/{Action名}`，回退到 `{控制器名}`；主 Api 未配置任何策略时放行，Adapter 未配置时默认拒绝
 - 规则支持精确 IP、CIDR、通配符（`192.168.*.*`）、区间（`192.168.1.10-192.168.1.20`）、IPv6 及 `::ffff:` 映射归一化
-- 来源 IP 按 `X-Real-IP` → `REMOTE-HOST` → `X-Forwarded-For`（末项）→ `RemoteIpAddress` 提取，适配 Nginx 反代；`TrustForwardedHeaders` 默认 `true`，部署于 Nginx 后时应确保应用仅监听本机以防伪造
+- 来源 IP 提取适配 Nginx 反代，两个 WebApi 顺序略有不同：
+  - 主 Api（`ClientIpExtractor`）：`X-Real-IP` → `REMOTE-HOST` → `X-Forwarded-For`（末项）→ `RemoteIpAddress`；`TrustForwardedHeaders` 默认 `true`
+  - Adapter（`HttpContextClientIpResolver`）：`X-Real-IP` → `X-Forwarded-For`（首段）→ `X-Original-For` → `RemoteIpAddress`，并做端口剥离、完整 IPv6 保留、`::ffff:` 还原与白名单规范化
+  - 部署于 Nginx 后时应确保 `X-Real-IP` 用 `$remote_addr` 覆盖客户端伪造头
 - 拒绝时主 Api 返回 403 统一格式；Adapter 返回原 ASMX 格式「连接失败，IP非法访问」（HTTP 200）
 
 ---
@@ -242,8 +258,8 @@ GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useC
 ## 7. 日志
 
 - 主 Api：出站 HTTP 响应日志（`HttpTrafficLoggingHandler`），打印方法/URI/状态码/响应体
-- Adapter：入站流量日志中间件（`InboundTrafficLoggingMiddleware`，记录 `/GetLibUsersLX.asmx` 请求参数/请求头/响应体）与出站请求+响应日志（`HttpTrafficLoggingHandler`），便于排查上游问题
-- 日志级别由 `Logging:LogLevel` 控制，默认 `Information`
+- Adapter：入站流量日志中间件（`InboundTrafficLoggingMiddleware`，记录 `/GetLibUsersLX.asmx` 请求参数与响应体）与出站请求+响应日志（`HttpTrafficLoggingHandler`，打印请求体与响应体），不含请求头，便于排查上游问题
+- 日志级别由 `Logging:LogLevel` 控制：默认 `Information`，`Microsoft.AspNetCore` 与 `System.Net.Http.HttpClient` 为 `Warning`（过滤 `IHttpClientFactory` 的 `Start processing` / `Sending HTTP request` / `Received HTTP response` 流水日志）
 
 ---
 
@@ -262,9 +278,10 @@ GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useC
 2. 生产环境通过环境变量或密钥服务提供凭据，不要提交到仓库。
 3. LSP OAuth token 由 `LibspTokenProvider` 内存缓存，上游返回 401 时自动刷新并重试一次；默认 HttpClient 超时 30 秒。
 4. 内存缓存仅限单实例；多实例部署各进程缓存不共享。
-5. 使用 `Production` 环境时监听地址取自各项目 `appsettings.Production.json`；如需 Nginx 反代，请配置 `X-Real-IP` 等转发头并限制应用仅监听本机。
-6. `AutoMapper 17.0.0` 与 `MediatR 15.0.0` 为商业许可组件：开发/测试无需 license，生产环境需配置有效 license。
-7. `global.json` 配置测试运行器为 Microsoft.Testing.Platform；`dotnet test` 使用 `xunit.v3`。
+5. 使用 `Production` 环境时监听地址取自各项目 `appsettings.Production.json`；Adapter 由前置容错代理接管对外 `Urls` 端口、内部 Kestrel 监听回环（见 4.4）。如需 Nginx 反代，请用 `proxy_set_header X-Real-IP $remote_addr;` 覆盖客户端伪造头；主 Api 应限制仅监听本机。
+6. Adapter 的 `LeaveAdapter:ApiKey` 必须与学校离校系统 `n3` 一致（生产建议用环境变量 `LeaveAdapter__ApiKey` 注入）；`LeaveAdapter:GraduationBaseUrl` 指向提供 `/Graduation` 的主 Api。
+7. `AutoMapper 17.0.0` 与 `MediatR 15.0.0` 为商业许可组件：开发/测试无需 license，生产环境需配置有效 license。
+8. `global.json` 配置测试运行器为 Microsoft.Testing.Platform；`dotnet test` 使用 `xunit.v3`。
 
 ---
 
