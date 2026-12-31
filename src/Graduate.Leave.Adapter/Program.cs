@@ -3,7 +3,21 @@ using Graduate.Leave.Adapter.Http;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 兼容把中文直接拼进 URL、未做编码的旧客户端：对外端口由容错前置代理监听，
+// 清洗请求行里的裸 UTF-8 字节后转发给仅监听内部回环端口的 Kestrel。
+var frontendOptions = TolerantFrontendOptions.Resolve(builder.Configuration);
+if (frontendOptions is not null)
+{
+    builder.WebHost.UseUrls($"http://127.0.0.1:{frontendOptions.Internal.Port}");
+    builder.Services.AddSingleton(frontendOptions);
+}
+
 builder.Services.AddAdapterServices(builder.Configuration);
+if (frontendOptions is not null)
+{
+    builder.Services.AddHostedService<TolerantHttpFrontendHostedService>();
+}
 
 var app = builder.Build();
 
