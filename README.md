@@ -122,10 +122,10 @@ dotnet publish src/Graduate.Leave.Adapter -c Release -r linux-x64 --self-contain
 ### 3.3 LSP 详细读者信息（`ReaderController`，`[IpWhitelist]`）
 
 ```http
-GET /Reader?readerId=2021010085&useCache=true
+GET /Reader/2021010085?useCache=true
 ```
 
-按读者账号只读查询 LSP 详细读者信息（含扩展属性、地址、论文信息与时间戳），返回统一 `{"code","msg","data"}`；`data` 顶层含 `readerInfoFetchedAt` 与 `extendFieldsFetchedAt` 便于判断数据新鲜度。
+`readerId` 为路径参数，`useCache` 为查询参数（默认 `true`）。按读者账号只读查询 LSP 详细读者信息（含扩展属性、地址、论文信息与时间戳），返回统一 `{"code","msg","data"}`；`data` 顶层含 `readerInfoFetchedAt` 与 `extendFieldsFetchedAt` 便于判断数据新鲜度。
 
 ### 3.4 毕业离校审核（`GraduationController`，`[IpWhitelist]`）
 

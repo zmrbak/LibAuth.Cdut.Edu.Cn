@@ -11,7 +11,7 @@ Accept: application/json
 ###
 
 # LSP 详细读者信息（按账号只读，含扩展属性与实时论文提交状态；useCache=false 跳过 LSP 缓存刷新）
-GET {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/Reader?readerId=10201401498&useCache=false
+GET {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/Reader/10201401498?useCache=false
 Accept: application/json
 
 ###
