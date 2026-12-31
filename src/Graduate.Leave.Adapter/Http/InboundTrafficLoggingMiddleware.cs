@@ -22,11 +22,10 @@ public sealed class InboundTrafficLoggingMiddleware(
 
         var request = context.Request;
         logger.LogInformation(
-            "HTTP 入站请求 >>> {Method} {Path}\n参数：{Query}\n请求头：{Headers}",
+            "HTTP 入站请求 >>> {Method} {Path}\n参数：{Query}",
             request.Method,
             request.Path,
-            request.QueryString.Value ?? string.Empty,
-            FormatHeaders(request.Headers));
+            request.QueryString.Value ?? string.Empty);
 
         var originalBody = context.Response.Body;
         using var buffer = new MemoryStream();
@@ -51,13 +50,5 @@ public sealed class InboundTrafficLoggingMiddleware(
             request.Path,
             context.Response.StatusCode,
             responseBody);
-    }
-
-    private static string FormatHeaders(IHeaderDictionary headers)
-    {
-        var lines = headers
-            .Select(header => $"{header.Key}: {header.Value}")
-            .ToList();
-        return lines.Count == 0 ? "(无)" : string.Join(Environment.NewLine, lines);
     }
 }

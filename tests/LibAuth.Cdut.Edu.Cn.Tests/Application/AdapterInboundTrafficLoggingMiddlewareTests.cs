@@ -39,7 +39,7 @@ public class AdapterInboundTrafficLoggingMiddlewareTests
         var reqLog = logger.Messages[0];
         Assert.Contains("HTTP 入站请求 >>> GET /GetLibUsersLX.asmx/GetUserInFoLX", reqLog);
         Assert.Contains("参数：?n1=2021010085&n2=WangYan&n3=key&n4=1", reqLog);
-        Assert.Contains("X-Real-IP: 202.115.133.160", reqLog);
+        Assert.DoesNotContain("请求头", reqLog);
 
         var respLog = logger.Messages[1];
         Assert.Contains("HTTP 入站响应 <<< GET /GetLibUsersLX.asmx/GetUserInFoLX | 200", respLog);

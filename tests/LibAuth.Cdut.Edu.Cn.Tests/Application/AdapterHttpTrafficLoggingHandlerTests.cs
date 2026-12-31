@@ -31,7 +31,7 @@ public class AdapterHttpTrafficLoggingHandlerTests
         Assert.Equal(2, logger.Messages.Count);
         var reqLog = logger.Messages[0];
         Assert.Contains("HTTP 出站请求 >>> POST http://192.168.250.245/Graduation", reqLog);
-        Assert.Contains("请求头：", reqLog);
+        Assert.DoesNotContain("请求头", reqLog);
         Assert.Contains("""请求体：{"readerId":"2021010085"}""", reqLog);
 
         var respLog = logger.Messages[1];

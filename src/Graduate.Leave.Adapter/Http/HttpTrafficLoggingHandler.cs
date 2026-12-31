@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 
 namespace Graduate.Leave.Adapter.Http;
@@ -16,10 +15,9 @@ public sealed class HttpTrafficLoggingHandler(ILogger<HttpTrafficLoggingHandler>
     {
         var requestBody = await ReadBodyAsync(request.Content, cancellationToken);
         logger.LogInformation(
-            "HTTP 出站请求 >>> {Method} {Uri}\n请求头：{Headers}\n请求体：{Body}",
+            "HTTP 出站请求 >>> {Method} {Uri}\n请求体：{Body}",
             request.Method,
             request.RequestUri,
-            FormatHeaders(request.Headers, request.Content?.Headers),
             requestBody);
 
         var response = await base.SendAsync(request, cancellationToken);
@@ -44,20 +42,5 @@ public sealed class HttpTrafficLoggingHandler(ILogger<HttpTrafficLoggingHandler>
 
         await content.LoadIntoBufferAsync(cancellationToken);
         return await content.ReadAsStringAsync(cancellationToken);
-    }
-
-    private static string FormatHeaders(
-        HttpRequestHeaders requestHeaders,
-        HttpContentHeaders? contentHeaders)
-    {
-        var lines = requestHeaders
-            .Select(header => $"{header.Key}: {string.Join(", ", header.Value)}")
-            .ToList();
-        if (contentHeaders is not null)
-        {
-            lines.AddRange(contentHeaders.Select(header => $"{header.Key}: {string.Join(", ", header.Value)}"));
-        }
-
-        return lines.Count == 0 ? "(无)" : string.Join(Environment.NewLine, lines);
     }
 }
