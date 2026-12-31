@@ -1,358 +1,282 @@
 # LibAuth.Cdut.Edu.Cn
 
-## 1. 概述
+基于 .NET 10 的图书馆认证与数据代理服务，按 DDD 分层组织。包含两个独立 WebApi：
 
-`LibAuth.Cdut.Edu.Cn` 是一个基于 .NET 10 的 WebApi 代理服务，用于将 **LSP 开放平台** 的读者信息转换为 **云图（YunTu）读者信息接口格式**，供图书馆现有系统对接使用。
+- **`LibAuth.Cdut.Edu.Cn.Api`**：面向校内各业务系统的统一接口层，对接 **LSP 开放平台**、**论文系统**、**一卡通（ XiJia ）** 与 **CAS 单点登录**，提供云图兼容读者信息、毕业离校审核、详细读者信息、一卡通查询等接口。
+- **`Graduate.Leave.Adapter`**：面向学校毕业生离校系统的兼容适配器，将旧 `GetLibUsersLX.asmx/GetUserInFoLX` 协议转为主 Api 的 `POST /Graduation`。
 
-主要能力：
+---
 
-- 提供云图兼容的读者信息查询接口（支持金盘、LSP 两套路由前缀）
-- 自动完成 LSP OAuth `access_token` 获取、缓存与失效重试
-- 内置内存缓存（5 分钟），减少对 LSP 后端的重复查询，并合并同 key 并发请求
-- 统一参数校验、异常处理与返回格式
-- 开发环境提供 OpenAPI 文档与 Scalar 交互式界面
+## 1. 解决方案结构
 
-技术栈：ASP.NET Core 10、MediatR、AutoMapper、FluentValidation、Scalar.AspNetCore、IMemoryCache；测试使用 xunit.v3 + Microsoft.Testing.Platform。项目按 DDD 分层组织（Domain / Application / Infrastructure / Api）。
+```text
+LibAuth.Cdut.Edu.Cn.slnx
+├─ src/
+│  ├─ LibAuth.Cdut.Edu.Cn.Domain/          # 领域层：值对象、规则、端口接口
+│  ├─ LibAuth.Cdut.Edu.Cn.Application/     # 应用层：MediatR Query/Handler/Validator、DTO、映射、安全策略
+│  ├─ LibAuth.Cdut.Edu.Cn.Infrastructure/  # 基础设施层：LSP/论文/一卡通/CAS 网关、OAuth、缓存
+│  ├─ LibAuth.Cdut.Edu.Cn.Api/             # 主 WebApi：控制器、异常处理、IP 白名单、Scalar/OpenAPI
+│  └─ Graduate.Leave.Adapter/              # 独立 WebApi：学校离校系统协议适配器
+└─ tests/
+   └─ LibAuth.Cdut.Edu.Cn.Tests/           # xunit.v3 单元测试（覆盖领域、应用、基础设施与 Adapter）
+```
 
-NuGet 包版本由解决方案根目录的 `Directory.Packages.props` 统一管理（Central Package Management），各项目 `PackageReference` 只声明包名，不单独指定版本。主要依赖：
+主 Api 依赖方向：`Api -> Application / Infrastructure -> Domain`（Application 与 Infrastructure 之间无直接依赖）。`Graduate.Leave.Adapter` 为独立项目，不引用主 Api 分层，仅通过 HTTP 调用下游 `/Graduation`。
+
+技术栈：ASP.NET Core 10、MediatR、AutoMapper、FluentValidation、Scalar.AspNetCore、IMemoryCache；测试使用 xunit.v3 + Microsoft.Testing.Platform。NuGet 版本由根目录 `Directory.Packages.props` 统一管理（Central Package Management）：
 
 | 包 | 版本 | 用途 |
 | --- | --- | --- |
 | `MediatR` | `15.0.0` | 查询/处理器/管道行为 |
 | `AutoMapper` | `17.0.0` | 对象映射 |
-| `FluentValidation` / `FluentValidation.DependencyInjectionExtensions` | `12.2.0` | 参数校验 |
+| `FluentValidation` | `12.2.0` | 参数校验 |
 | `Microsoft.AspNetCore.OpenApi` | `10.0.16` | OpenAPI 文档 |
 | `Scalar.AspNetCore` | `3.6.0` | 开发环境 Scalar 文档界面 |
 | `xunit.v3` | `4.0.4` | 单元测试框架 |
 
-### 解决方案结构
-
-```text
-LibAuth.Cdut.Edu.Cn.slnx
-├─ src/
-│  ├─ LibAuth.Cdut.Edu.Cn.Domain/          # 领域层（值对象、状态枚举等）
-│  ├─ LibAuth.Cdut.Edu.Cn.Application/     # 应用层（MediatR 查询、DTO、校验、AutoMapper 配置）
-│  ├─ LibAuth.Cdut.Edu.Cn.Infrastructure/  # 基础设施层（LSP 认证/HTTP/网关、云图网关、缓存与映射）
-│  └─ LibAuth.Cdut.Edu.Cn.Api/             # WebApi（控制器、异常处理、配置、Scalar/OpenAPI）
-└─ tests/
-   └─ LibAuth.Cdut.Edu.Cn.Tests/           # xunit.v3 单元测试
-```
-
-依赖方向：`Api -> Application / Infrastructure -> Domain`；Application 与 Infrastructure 之间无直接依赖。
+---
 
 ## 2. 快速开始
 
 ### 2.1 环境要求
 
 - 开发：.NET SDK 10.0
-- 运行：.NET Runtime 10.0 + ASP.NET Core Runtime 10.0（Linux 部署目标为 `linux-x64`）
+- 运行：.NET Runtime 10.0 + ASP.NET Core Runtime 10.0（Linux 部署目标 `linux-x64`）
 
 ### 2.2 配置
 
-配置文件位置：`src/LibAuth.Cdut.Edu.Cn.Api/appsettings.json`
+主 Api：`src/LibAuth.Cdut.Edu.Cn.Api/appsettings.json`；Adapter：`src/Graduate.Leave.Adapter/appsettings.json`。
 
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.AspNetCore": "Warning"
-    }
-  },
-  "AllowedHosts": "*",
-  "OpenLibspCn": {
-    "BaseUrl": "https://open.libsp.cn",
-    "ClientId": "",
-    "ClientSecret": ""
-  }
-}
-```
+主 Api 主要配置节：
 
-| 配置项 | 说明 | 默认值 |
-| --- | --- | --- |
-| `OpenLibspCn:BaseUrl` | LSP 开放平台地址 | `https://open.libsp.cn` |
-| `OpenLibspCn:ClientId` | LSP 应用 ClientId | 空 |
-| `OpenLibspCn:ClientSecret` | LSP 应用 ClientSecret | 空 |
-| `OpenLibspCn:Scope` | OAuth Scope（可选） | `x` |
-| `Urls` | 监听地址（生产配置 `appsettings.Production.json` 中为 `http://0.0.0.0:5002`） | 开发默认 `http://localhost:5234` |
+| 配置节 | 说明 |
+| --- | --- |
+| `OpenLibspCn:BaseUrl` / `ClientId` / `ClientSecret` / `CacheMinutes` | LSP 开放平台地址、OAuth 凭据、缓存分钟数（默认 5，0 禁用） |
+| `Thesis:BaseUrl` / `IgnoreCertificateErrors` / `TimeoutSeconds` | 论文系统地址与超时 |
+| `CdutCas:RedirectUri` / `LogoutRedirectUri` / `CallBackHost` | CAS 回调地址与主机白名单 |
+| `XiJia:AppKey` / `AppSecret` | 一卡通应用凭据 |
+| `IpWhitelist` | 控制器级 IP 白名单策略，见第 6 节 |
 
-建议不要把真实凭据写入受版本控制的 `appsettings.json`，可通过以下方式注入：
+敏感凭据建议通过环境变量（双下划线表示层级，如 `OpenLibspCn__ClientSecret`、`XiJia__AppSecret`）或 User Secrets 注入，不要提交到仓库。
 
-- 环境变量（双下划线表示层级）：
-  - `OpenLibspCn__ClientId`
-  - `OpenLibspCn__ClientSecret`
-  - `OpenLibspCn__BaseUrl`
-- User Secrets（项目已配置 `UserSecretsId`）：
-  ```powershell
-  dotnet user-secrets set "OpenLibspCn:ClientId" "你的ClientId" --project src/LibAuth.Cdut.Edu.Cn.Api
-  dotnet user-secrets set "OpenLibspCn:ClientSecret" "你的ClientSecret" --project src/LibAuth.Cdut.Edu.Cn.Api
-  ```
+Adapter 主要配置节：
 
-### 2.3 启动
+| 配置节 | 说明 |
+| --- | --- |
+| `LeaveAdapter:GraduationBaseUrl` | 下游主 Api 基地址（提供 `/Graduation`） |
+| `LeaveAdapter:ApiKey` | 学校离校系统请求密钥（对应 `n3`） |
+| `IpWhitelist:Policies:GetLibUsersLX` | 来源 IP 白名单规则 |
+
+### 2.3 启动与测试
 
 ```powershell
-# 开发环境（默认 http://localhost:5234，环境变量 ASPNETCORE_ENVIRONMENT=Development）
+# 运行主 Api（开发环境默认 http://localhost:5234）
 dotnet run --project src/LibAuth.Cdut.Edu.Cn.Api
-```
 
-Linux 生产发布示例（框架依赖，目标 `linux-x64`，需目标服务器已安装 ASP.NET Core Runtime 10.0）：
+# 运行 Adapter（独立进程，需与下游 /Graduation 网络可达）
+dotnet run --project src/Graduate.Leave.Adapter
 
-```powershell
-dotnet publish src/LibAuth.Cdut.Edu.Cn.Api -c Release -r linux-x64 --self-contained false -o publish
-```
-
-> 发布时会自动排除 `*.pdb` 调试符号文件（由 `Api.csproj` 中的 `RemovePdbFromPublish` 目标实现）；本地 `build` / `run` 调试仍会正常生成 PDB。
-
-服务器启动示例：
-
-```bash
-ASPNETCORE_ENVIRONMENT=Production dotnet /www/wwwroot/LibAuth.Cdut.Edu.Cn.Api/LibAuth.Cdut.Edu.Cn.Api.dll
-```
-
-使用 `Production` 环境时，监听地址取自 `appsettings.Production.json`（`http://0.0.0.0:5002`）。
-
-### 2.4 运行测试
-
-```powershell
+# 运行全部测试
 dotnet test --solution LibAuth.Cdut.Edu.Cn.slnx
 ```
 
-> 测试项目使用 `xunit.v3` 与 Microsoft.Testing.Platform，`global.json` 已配置 `test.runner`。
+Linux 生产发布示例（框架依赖，需目标服务器已安装 ASP.NET Core Runtime 10.0）：
 
-## 3. 接口地址
+```powershell
+dotnet publish src/LibAuth.Cdut.Edu.Cn.Api -c Release -r linux-x64 --self-contained false -o publish
+dotnet publish src/Graduate.Leave.Adapter -c Release -r linux-x64 --self-contained false -o publish-adapter
+```
+
+> 发布时自动排除 `*.pdb`（由各项目的 `RemovePdbFromPublish` 目标实现）；本地 `build`/`run` 仍正常生成 PDB。
+
+---
+
+## 3. 主 Api 接口
+
+所有业务接口统一返回 `{"code", "msg", "data"}` 结构（`code=0` 正常，非 0 为失败或业务错误码）。中文以原文输出（`UnsafeRelaxedJsonEscaping`）。
+
+### 3.1 公共端点
 
 | 用途 | 路径 | 说明 |
 | --- | --- | --- |
-| 服务根路径 | `GET /` | 返回服务器当前时间，格式 `yyyy-MM-dd HH:mm:ss zzz`，`text/plain` |
-| 健康检查 | `GET /health` | 返回 `{"status":"ok"}` |
-| OpenAPI JSON | `GET /openapi/v1.json` | 仅 `Development` 环境启用 |
-| Scalar 文档界面 | `GET /scalar/v1` | 仅 `Development` 环境启用 |
+| 服务根路径 | `GET /` | 返回服务器当前时间 `yyyy-MM-dd HH:mm:ss zzz`，`text/plain` |
+| 健康检查 | `GET /health` | `{"status":"ok"}` |
+| OpenAPI JSON | `GET /openapi/v1.json` | 仅 `Development` |
+| Scalar 文档界面 | `GET /scalar/v1` | 仅 `Development` |
 
-云图接口同时注册了以下两个路由前缀，**两者功能完全相同**，按对接方选择：
+### 3.2 云图读者信息查询（`YunTuController`）
 
-- `GET /YunTu/v1/JinPan/...`（兼容金盘）
-- `GET /YunTu/v1/Libsp/...`（对接超星/LSP）
+同时注册两个功能完全相同的路由前缀，按对接方选择：
 
-## 4. 云图读者信息查询接口
+- `GET /YunTu/v1/JinPan/CardInfo?cardMac=...`（兼容金盘）
+- `GET /YunTu/v1/Libsp/CardInfo?cardMac=...`（对接超星/LSP）
+- `GET /YunTu/v1/{JinPan|Libsp}/ReaderInfo?readerID=...`
 
-### 4.1 按卡号查询读者信息
+| 参数 | 说明 |
+| --- | --- |
+| `cardMac` / `readerID` | 卡号或读者编号；卡号会做 8 位十六进制规范化 |
+| `useCache` | 默认 `true`；`false` 跳过缓存读取并刷新 |
 
-```http
-GET /YunTu/v1/JinPan/CardInfo?cardMac=AAC68DE
-GET /YunTu/v1/Libsp/CardInfo?cardMac=0AAC68DE&useCache=true
-```
+响应 `data` 含 `status`、`reason`、`readerID`、`cardMac`、`userName`、`gender`、`userClass`、`department`；`status` 按云图协议映射（0 正常、1 注销、2 停用、3 挂失、5 失效、8 其他错误）。详见 `YunTuReaderDto` 与映射器。
 
-**查询参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-| --- | --- | --- | --- | --- |
-| `cardMac` | string | 是 | - | 卡号/读者证号，长度 1~64；内部调用 LSP 查询类型 `1`（证号/条码号） |
-| `useCache` | bool | 否 | `true` | `true` 优先读取缓存；`false` 跳过缓存读取，直接查询后端并将成功结果写入缓存 |
-
-**卡号规范化规则**
-
-- 先去除首尾空白并转大写；
-- 若为不超过 8 位的十六进制（`0-9A-F`），左侧补 `0` 至 8 位（例如 `AAC68DE` → `0AAC68DE`）；
-- 不满足十六进制规则时不进行规范化，按去除首尾空白后的原值传给 LSP 查询，缓存 key 也使用该原值。
-
-### 4.2 按读者编号查询读者信息
+### 3.3 LSP 详细读者信息（`ReaderController`，`[IpWhitelist]`）
 
 ```http
-GET /YunTu/v1/JinPan/ReaderInfo?readerID=202510130308
-GET /YunTu/v1/Libsp/ReaderInfo?readerID=202510130308&useCache=false
+GET /Reader?readerId=2021010085&useCache=true
 ```
 
-**查询参数**
+按读者账号只读查询 LSP 详细读者信息（含扩展属性、地址、论文信息与时间戳），返回统一 `{"code","msg","data"}`；`data` 顶层含 `readerInfoFetchedAt` 与 `extendFieldsFetchedAt` 便于判断数据新鲜度。
 
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-| --- | --- | --- | --- | --- |
-| `readerID` | string | 是 | - | 读者编号/账号，长度 1~64；内部调用 LSP 查询类型 `2`（账号） |
-| `useCache` | bool | 否 | `true` | 同上 |
+### 3.4 毕业离校审核（`GraduationController`，`[IpWhitelist]`）
 
-### 4.3 接口调用示例
+```http
+POST /Graduation
+Content-Type: application/json
 
-```bash
-curl "http://localhost:5234/YunTu/v1/JinPan/CardInfo?cardMac=AAC68DE"
-curl "http://localhost:5234/YunTu/v1/JinPan/ReaderInfo?readerID=202510130308"
-curl "http://localhost:5234/YunTu/v1/JinPan/ReaderInfo?readerID=202510130308&useCache=false"
+{"readerId":"202510130308","name":"张三","mode":"normal","useCache":true}
 ```
 
-PowerShell：
+| 字段 | 说明 |
+| --- | --- |
+| `readerId` / `name` | 读者编号与姓名，必填 |
+| `mode` | `normal`（正常离校，须论文「已审核」）或 `withoutThesis`（非正常离校，免论文）；兼容旧值 `"1"`/`"2"` |
+| `useCache` | 默认 `true`，透传至 LSP 缓存 |
 
-```powershell
-Invoke-RestMethod "http://localhost:5234/YunTu/v1/JinPan/ReaderInfo?readerID=202510130308"
+审核通过时依次写 LSP 扩展字段「注销状态」(id=199) 与调用 `/open/logoff2` 注销读者证，成功后失效该用户缓存；任一步失败即报错返回。响应 `data`（`GraduationCheckDto`）含 `name`、`readerId`、`readerType`、`approved`、`logoffStatus`、`extendFields`。
+
+### 3.5 一卡通查询（`XiJiaController`，`[IpWhitelist]`）
+
+```http
+GET /Xijia/Card/CardNumber/{cardNumber}
+GET /Xijia/Card/UserName/{userName}
+GET /Xijia/Card/CardMac/{cardMac}/{IsHex?}
 ```
 
-### 4.4 响应格式
+三个接口经 MediatR Query 调用一卡通系统，直接透传一卡通原始 JSON 文本（非统一 `code/msg/data`）。
 
-所有云图接口统一返回以下结构：
+### 3.6 CAS 单点登录（`CdutCasController`）
+
+提供 `/connect/oauth2/cdutcas/{serviceUrl}/`、`/connect/cdutcas/redirect/{guid}/`、`/connect/cdutcas/logout`、`/connect/cdutcas/logout/callback` 与 `/connect/cdutcas/{guid}/{ticket}/` 等 CAS 登录/回调/登出端点。
+
+---
+
+## 4. 离校系统适配器（`Graduate.Leave.Adapter`）
+
+独立 WebApi，兼容学校毕业生离校系统的旧 ASMX 协议，并把请求转发到主 Api 的 `POST /Graduation`。
+
+### 4.1 接口
+
+```http
+GET /GetLibUsersLX.asmx/GetUserInFoLX?n1=学工号&n2=姓名&n3=密钥&n4=1&useCache=true
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `n1` | 学工号（`studentNumber`） |
+| `n2` | 姓名（`studentName`）；兼容老系统以 `\xNN` 字节转义传入的中文（如 `\xE6\x9D\xA8\xE9\xB9\x8F` → 「杨鹏」），由 `HexEscapeDecoder` 按 UTF-8 还原；标准 URL 编码中文同样支持 |
+| `n3` | 请求密钥，须等于 `LeaveAdapter:ApiKey` |
+| `n4` | `1` → `mode=normal`，`2` → `mode=withoutThesis`；其它值参数异常 |
+| `useCache` | 默认 `true`，透传下游 |
+
+> 注意：姓名需做 URL 编码（百分号编码或 `\xNN` 转义形式）；HTTP 请求行中不允许裸非 ASCII 字节，否则会在 Kestrel 解析阶段直接返回 400，无法到达应用。
+
+### 4.2 响应（原 ASMX 格式，HTTP 200）
 
 ```json
-{
-  "code": 0,
-  "msg": "正常",
-  "data": {
-    "status": 0,
-    "reason": "正常(1)",
-    "readerID": "202510130308",
-    "cardMac": "0AAC68DE",
-    "userName": "张三",
-    "gender": "男",
-    "userClass": "本科生",
-    "department": "计算机学院"
+{"result":"连接正常","msg":{"stuName":"杨鹏","stuNumber":"2022050219","agreedLX":"1","reason":"已办自助离校"}}
+```
+
+- `result`：`连接正常` / `连接失败，参数异常` / `连接失败，IP非法访问` / `连接失败`
+- `agreedLX`：`1` 通过、`0` 不通过；不通过时 `reason` 透传下游失败原因
+- 异常分支 `msg` 含 `stuName`/`stuNumber`/`stuClass`/`reason`（`error:请勿输入非法字符` 或 `error:数据异常`）
+
+### 4.3 内部结构（单一职责）
+
+- `Controllers/GetLibUsersLXController`：仅接收参数并委托服务
+- `Services/LeaveAdapterService`：纯编排（校验 → 调下游 → 映射响应）
+- `Services/AdapterRequestValidator`：密钥与离校模式校验/映射
+- `Services/LeaveAdapterResponseFactory`：集中 ASMX 响应文案与下游→ASMX 映射
+- `Services/HexEscapeDecoder`：`\xNN` 字节转义还原
+- `Services/GraduationDownstream` / `IGraduationDownstream`：下游 HTTP 调用
+- `Filters/IpWhitelistAttribute` + `Security/`：来源 IP 白名单（规则支持精确 IP/CIDR/通配符/区间/IPv6）
+- `Http/InboundTrafficLoggingMiddleware` / `Http/HttpTrafficLoggingHandler`：入站与出站流量日志
+- `DependencyInjection.cs`：按职责分组的 DI 注册扩展
+
+---
+
+## 5. 缓存
+
+缓存统一下沉到 LSP 请求出口 `LibspApiClient`，全应用共享同一份进程内 `IMemoryCache`：
+
+- 过期时间由 `OpenLibspCn:CacheMinutes` 控制（默认 5 分钟，0 禁用）
+- 仅缓存只读端点（`basicinfo`、`userLoanDetail`、`extendField` 查询）中 `success=true` 且 `data!=null` 的响应；写操作不缓存
+- `useCache=true` 命中直接返回；`useCache=false` 跳过读取并刷新缓存
+- 按用户失效：离校注销成功后经 `IReaderCacheInvalidator` 按 `primaryId` 清除该用户相关缓存
+- 缓存条目记录实际拉取时刻 `FetchedAt`，用于 `/Reader` 的数据新鲜度展示
+- 同一 key 的并发未命中请求合并为一次上游查询；仅单实例内存共享，重启清空
+
+---
+
+## 6. IP 白名单
+
+两个 WebApi 均提供**无参 `[IpWhitelist]` 特性**（可标注在控制器或 Action 上），按控制器名匹配配置文件中的策略：
+
+```json
+"IpWhitelist": {
+  "TrustedForwardedHeaders": [ "X-Real-IP", "REMOTE-HOST", "X-Forwarded-For" ],
+  "Policies": {
+    "Reader":      [ "192.168.240.0/20", "202.115.142.0/24", "172.26.0.0/16" ],
+    "Graduation":  [ "202.115.142.0/24", "192.168.240.0/20", "172.26.0.0/16" ],
+    "XiJia":       [ "192.168.240.0/20", "202.115.142.0/24", "127.0.0.1/8", "202.115.128.2" ]
   }
 }
 ```
 
-**外层字段**
+- 配置键优先匹配 `{控制器名}/{Action名}`，回退到 `{控制器名}`；主 Api 未配置任何策略时放行，Adapter 未配置时默认拒绝
+- 规则支持精确 IP、CIDR、通配符（`192.168.*.*`）、区间（`192.168.1.10-192.168.1.20`）、IPv6 及 `::ffff:` 映射归一化
+- 来源 IP 按 `X-Real-IP` → `REMOTE-HOST` → `X-Forwarded-For`（末项）→ `RemoteIpAddress` 提取，适配 Nginx 反代；`TrustForwardedHeaders` 默认 `true`，部署于 Nginx 后时应确保应用仅监听本机以防伪造
+- 拒绝时主 Api 返回 403 统一格式；Adapter 返回原 ASMX 格式「连接失败，IP非法访问」（HTTP 200）
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `code` | int | 业务码：`status` 为 `0` 或 `2` 时为 `0`；其他读者状态、未查询到或失败时为 `1` 或上游错误码 |
-| `msg` | string | 业务提示信息；`code = 0` 时为 `正常`，其余为 `reason` 或错误说明 |
-| `data` | object/null | 读者信息；未查询或失败时为 `null` |
+---
 
-**`data` 字段**
+## 7. 日志
 
-| 字段 | 类型 | 说明 | LSP 来源/映射 |
-| --- | --- | --- | --- |
-| `status` | int | 读者状态码，见下表 | 由 LSP `patronStatus` 映射；`expirationDate` 已过期时覆盖为失效(5) |
-| `reason` | string | 状态说明 | 超星状态描述 + 原始 `patronStatus`，如 `冻结(3)`、`失效(1)` |
-| `readerID` | string | 读者编号 | 仅取 LSP 返回的 `accountId`（去除首尾空白）；`accountId` 为空时为 `null` |
-| `cardMac` | string | 卡号（规范化后的 8 位十六进制） | `userBarcode` 规范化；失败时回退到请求的 `cardMac` |
-| `userName` | string | 姓名 | `name` |
-| `gender` | string | 性别：`男` / `女` / 原值 / `null` | `0`→男，`1`→女，空→`null`，其他原样返回 |
-| `userClass` | string | 读者类别 | `userGroupName` |
-| `department` | string | 院系/部门 | `userAttrs.collegeDept` → `userAttrs.department` → `userAttrs.unit` 依次回退 |
+- 主 Api：出站 HTTP 响应日志（`HttpTrafficLoggingHandler`），打印方法/URI/状态码/响应体
+- Adapter：入站流量日志中间件（`InboundTrafficLoggingMiddleware`，记录 `/GetLibUsersLX.asmx` 请求参数/请求头/响应体）与出站请求+响应日志（`HttpTrafficLoggingHandler`），便于排查上游问题
+- 日志级别由 `Logging:LogLevel` 控制，默认 `Information`
 
-**`status` 状态码**
+---
 
-| 值 | 说明 | 来源 |
-| --- | --- | --- |
-| `0` | 正常 | `patronStatus "1"` |
-| `1` | 注销 | `patronStatus "0"` |
-| `2` | 停用 | `patronStatus "3"`（超星“冻结”） |
-| `3` | 挂失 | `patronStatus "2"` |
-| `5` | 失效 | `expirationDate` 已过期 |
-| `8` | 其他错误 | 其他 `patronStatus` 值或缺失 |
+## 8. 错误处理
 
-状态映射规则：
+异常经 `ExceptionHandlingMiddleware` 责任链（Validation / Domain / LibspApiException）转换为统一 JSON；模型绑定失败也按路径输出统一格式而非框架 ProblemDetails。错误响应按路径选择格式：
 
-- `status` 按云图协议状态码映射：超星 `patronStatus` `"0"` → 注销(1)、`"1"` → 正常(0)、`"2"` → 挂失(3)、`"3"`（超星“冻结”）→ 停用(2)；其他值或缺失 → 其他错误(8)。
-- 若 LSP `expirationDate` 已过期（可解析且早于当前时间），`status` 覆盖为 `5`（失效），优先级高于 `patronStatus` 映射。
-- `reason` 使用超星状态描述并附带原始 `patronStatus`，例如 `注销(0)`、`正常(1)`、`挂失(2)`、`冻结(3)`、`失效(1)`；缺失时为 `其他错误(未提供)`，其他未知值为 `其他错误(9)` 形式。
-- 当最终 `data.status` 为 `0`（正常）或 `2`（停用/超星冻结）时，外层返回 `code = 0`、`msg = "正常"`；其他状态返回 `code = 1`、`msg = reason`，`data` 仍然返回。
+- `/YunTu`、`/Graduation`、`/Reader` 等：`{"code", "msg", "data:null"}`
+- 其他路径：`{"success":false, "errCode", "message", "data:null"}`
 
-**业务状态示例**
+---
 
-未查询到读者（HTTP 200）：
+## 9. 部署注意事项
 
-```json
-{
-  "code": 1,
-  "msg": "未查询到读者信息",
-  "data": null
-}
-```
+1. `Scalar` 与 OpenAPI 文档仅 `Development` 环境映射；如需生产开启，调整 `Program.cs`。
+2. 生产环境通过环境变量或密钥服务提供凭据，不要提交到仓库。
+3. LSP OAuth token 由 `LibspTokenProvider` 内存缓存，上游返回 401 时自动刷新并重试一次；默认 HttpClient 超时 30 秒。
+4. 内存缓存仅限单实例；多实例部署各进程缓存不共享。
+5. 使用 `Production` 环境时监听地址取自各项目 `appsettings.Production.json`；如需 Nginx 反代，请配置 `X-Real-IP` 等转发头并限制应用仅监听本机。
+6. `AutoMapper 17.0.0` 与 `MediatR 15.0.0` 为商业许可组件：开发/测试无需 license，生产环境需配置有效 license。
+7. `global.json` 配置测试运行器为 Microsoft.Testing.Platform；`dotnet test` 使用 `xunit.v3`。
 
-读者状态为挂失（HTTP 200）：
+---
 
-```json
-{
-  "code": 1,
-  "msg": "挂失(2)",
-  "data": {
-    "status": 3,
-    "reason": "挂失(2)",
-    "readerID": "202510130308",
-    "cardMac": "0AAC68DE",
-    "userName": "张三",
-    "gender": "男",
-    "userClass": "本科生",
-    "department": "计算机学院"
-  }
-}
-```
-
-> 注意：HTTP 200 仅表示请求被正常处理，业务是否成功请同时检查 `code` 与 `data.status`。
-
-## 5. 错误处理
-
-请求参数校验失败、领域规则校验失败或调用 LSP 失败时，统一由异常中间件处理。对于 `/YunTu` 前缀的接口，错误响应体为云图结构：
-
-```json
-{
-  "code": 400,
-  "msg": "参数 readerID 不能为空。",
-  "data": null
-}
-```
-
-| HTTP 状态码 | 场景 | 响应 `code` |
-| --- | --- | --- |
-| `400` | 参数校验失败（`cardMac`/`readerID` 为空或超过 64 字符）、领域校验失败 | `400` |
-| `500` | 未配置 LSP 凭据等内部配置错误 | `500` |
-| `502` | 调用 LSP 上游失败（网络错误、上游返回失败等） | 上游错误码，无则为 `502` 或 `1` |
-
-参数校验示例：
-
-```bash
-curl -i "http://localhost:5234/YunTu/v1/JinPan/ReaderInfo"
-```
-
-## 6. 缓存说明
-
-缓存统一下沉到 LSP 请求出口 `LibspApiClient`，全应用所有经此的 LSP 请求共享同一份进程内缓存（不再有云图层局部缓存）。
-
-- 缓存实现：进程内 `IMemoryCache`，**绝对过期时间由 `OpenLibspCn:CacheMinutes` 配置（默认 5 分钟，设为 0 禁用）**。
-- 缓存范围：仅只读端点白名单 `/open/fu/userinfo/basicinfo/`、`/open/userLoanDetail/`、`/open/extendField/getExtendInfoByPrimaryId`；写操作（注销、扩展字段修改）不缓存。
-- 缓存 key：`Libsp:{HTTP方法}:{相对路径(含查询串)}:{请求体}:{响应类型}`，覆盖 GET 与 POST 查询。
-- 仅缓存 `success=true` 且 `data != null` 的响应；未查询到读者或失败响应不缓存。
-- 默认 `useCache=true`：命中缓存直接返回，不访问 LSP；未命中查询 LSP 并写入缓存。云图接口与 `/Reader` 的 `useCache` 参数直接透传到此处。
-- `useCache=false`：跳过缓存读取，直接查询 LSP；成功结果仍写入/覆盖缓存并重新计时。
-- 按用户失效：每条缓存关联请求及读者响应中的用户标签（账号/条码号/用户 ID）；离校注销成功后通过 `IReaderCacheInvalidator` 按 `primaryId` 立即清除该用户全部相关缓存，并阻止在途响应写回旧值。
-- 数据新鲜度：缓存条目记录实际从 LSP 拉取的 UTC 时刻 `FetchedAt`（命中缓存时原样返回）；`/Reader` 在 `data` 顶层分别输出 `readerInfoFetchedAt` 与 `extendFieldsFetchedAt`（ISO 8601），便于用户判断两块数据各自的新旧；扩展字段查询失败时对应时间戳为 `null`。
-- 并发合并：同一缓存 key 的并发未命中请求只会触发一次 LSP 查询，其余请求复用同一次查询结果。
-- 缓存保存在单个服务进程内存中，服务重启后清空；多实例部署时各实例缓存互不共享。
-
-## 7. 处理流程
-
-```text
-客户端
-  └─> YunTuController (GET .../CardInfo | .../ReaderInfo)
-        └─> MediatR 发送 Query
-              └─> FluentValidation 校验参数（失败抛 ValidationException）
-                    └─> YunTuReaderInfoGateway（透传 useCache）
-                          └─> LibspReaderInfoGateway
-                                └─> LibspApiClient
-                                      ├─ 只读端点读 IMemoryCache（useCache=true 且命中则直接返回）
-                                      ├─ 自动获取/缓存 OAuth token，401 刷新后重试一次
-                                      └─> LSP /open/fu/userinfo/basicinfo/（成功响应写入缓存）
-                          └─> YunTuReaderMapper 映射为云图响应
-        └─> ExceptionHandlingMiddleware 将异常转换为统一 JSON 响应
-```
-
-## 8. 配置与部署注意事项
-
-1. `Scalar` 与 OpenAPI 文档只在 `Development` 环境映射；生产环境如需开启，可调整 `Program.cs` 中的环境判断。
-2. 生产环境请通过环境变量或密钥管理服务提供 `ClientId`/`ClientSecret`，不要提交到仓库。
-3. LSP 的 OAuth token 由 `LibspTokenProvider` 在内存中缓存，调用上游返回 401 时会自动刷新 token 并重试一次。
-4. 默认 HttpClient 超时时间为 30 秒。
-5. 云图接口错误响应使用云图格式（`code/msg/data`）；非 `/YunTu` 路径的错误响应使用 `LibspResponse` 格式（`success/errCode/message/data`）。
-6. 部署服务器需具备 .NET 10 运行时（`Microsoft.NETCore.App` 10.x 与 `Microsoft.AspNetCore.App` 10.x）；项目目标框架为 `net10.0`。
-7. `AutoMapper 17.0.0` 与 `MediatR 15.0.0` 为商业许可组件：开发/测试环境可使用并输出无 license 提示，生产环境需配置有效 license。
-8. 内存缓存仅限单实例；多实例部署时各进程缓存互不共享。
-
-## 9. 相关文件
+## 10. 相关文件
 
 | 路径 | 说明 |
 | --- | --- |
-| `README.md` | 解决方案说明与 WebApi 接口文档 |
-| `Directory.Packages.props` | NuGet 包版本统一管理（Central Package Management） |
-| `global.json` | 测试运行器配置（Microsoft.Testing.Platform） |
-| `src/LibAuth.Cdut.Edu.Cn.Api/` | WebApi 表现层、启动入口、配置与异常处理 |
-| `src/LibAuth.Cdut.Edu.Cn.Application/` | 云图查询、LSP 读者查询应用服务与 DTO |
-| `src/LibAuth.Cdut.Edu.Cn.Domain/` | 领域值对象（`CardMac`、`ReaderId`、`UserStatus` 等）与规则 |
-| `src/LibAuth.Cdut.Edu.Cn.Infrastructure/` | LSP 网关、Token 认证、云图网关、映射与缓存实现 |
-| `tests/LibAuth.Cdut.Edu.Cn.Tests/` | 领域、应用、基础设施与缓存单元测试 |
-| `src/LibAuth.Cdut.Edu.Cn.Api/LibAuth.Cdut.Edu.Cn.Api.http` | 接口请求示例 |
+| `Directory.Packages.props` | NuGet 包版本统一管理 |
+| `global.json` | 测试运行器配置 |
+| `src/LibAuth.Cdut.Edu.Cn.Api/` | 主 WebApi 表现层、启动入口、配置、异常处理、白名单 |
+| `src/LibAuth.Cdut.Edu.Cn.Application/` | MediatR 查询/处理器/校验、DTO、映射、安全策略 |
+| `src/LibAuth.Cdut.Edu.Cn.Domain/` | 领域值对象、规则、端口接口 |
+| `src/LibAuth.Cdut.Edu.Cn.Infrastructure/` | LSP/论文/一卡通/CAS 网关、OAuth、缓存实现 |
+| `src/Graduate.Leave.Adapter/` | 学校离校系统适配器（独立 WebApi） |
+| `tests/LibAuth.Cdut.Edu.Cn.Tests/` | 领域、应用、基础设施、安全与 Adapter 单元测试 |
