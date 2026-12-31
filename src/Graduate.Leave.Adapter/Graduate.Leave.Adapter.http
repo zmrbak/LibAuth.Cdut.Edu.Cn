@@ -1,0 +1,6 @@
+@Graduate.Leave.Adapter_HostAddress = http://localhost:5081
+
+GET {{Graduate.Leave.Adapter_HostAddress}}/
+Accept: text/plain
+
+###

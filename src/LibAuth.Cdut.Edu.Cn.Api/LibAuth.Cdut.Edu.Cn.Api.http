@@ -1,0 +1,30 @@
+@LibAuth.Cdut.Edu.Cn.Api_HostAddress = http://localhost:5234
+
+GET {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/YunTu/v1/JinPan/CardInfo?cardMac=AAC68DE
+Accept: application/json
+
+###
+
+GET {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/YunTu/v1/JinPan/ReaderInfo?readerID=202510130308
+Accept: application/json
+
+###
+
+# LSP 详细读者信息（按账号只读，含扩展属性与实时论文提交状态；useCache=false 跳过 LSP 缓存刷新）
+GET {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/Reader?readerId=10201401498&useCache=false
+Accept: application/json
+
+###
+
+# 毕业离校审核 - 执行更新（通过后写扩展字段、注销读者证）
+POST {{LibAuth.Cdut.Edu.Cn.Api_HostAddress}}/Graduation
+Content-Type: application/json
+Accept: application/json
+
+{
+  "readerId": "202510130308",
+  "name": "张三",
+  "mode": "normal"
+}
+
+###

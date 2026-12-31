@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\LibAuth.Cdut.Edu.Cn.Domain\LibAuth.Cdut.Edu.Cn.Domain.csproj" />
+    <ProjectReference Include="..\..\src\LibAuth.Cdut.Edu.Cn.Application\LibAuth.Cdut.Edu.Cn.Application.csproj" />
+    <ProjectReference Include="..\..\src\LibAuth.Cdut.Edu.Cn.Infrastructure\LibAuth.Cdut.Edu.Cn.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\LibAuth.Cdut.Edu.Cn.Api\LibAuth.Cdut.Edu.Cn.Api.csproj" />
+    <ProjectReference Include="..\..\src\Graduate.Leave.Adapter\Graduate.Leave.Adapter.csproj" />
+  </ItemGroup>
+
+</Project>
