@@ -1,3 +1,4 @@
+using LibAuth.Cdut.Edu.Cn.Api.Filters;
 using LibAuth.Cdut.Edu.Cn.Application.Common;
 using LibAuth.Cdut.Edu.Cn.Application.Graduation;
 using LibAuth.Cdut.Edu.Cn.Domain.Graduation;
@@ -15,6 +16,7 @@ namespace LibAuth.Cdut.Edu.Cn.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("/Graduation")]
+[IpWhitelist]
 public sealed class GraduationController(ISender sender) : ControllerBase
 {
     /// <summary>执行毕业离校审核，通过时更新读者扩展字段并注销读者证。</summary>

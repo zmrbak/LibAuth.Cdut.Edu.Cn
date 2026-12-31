@@ -1,3 +1,4 @@
+using LibAuth.Cdut.Edu.Cn.Api.Filters;
 using LibAuth.Cdut.Edu.Cn.Application.Common;
 using LibAuth.Cdut.Edu.Cn.Application.Readers;
 using LibAuth.Cdut.Edu.Cn.Application.Readers.Queries.GetReaderDetail;
@@ -15,6 +16,7 @@ namespace LibAuth.Cdut.Edu.Cn.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("/Reader")]
+[IpWhitelist]
 public sealed class ReaderController(ISender sender) : ControllerBase
 {
     /// <summary>按读者账号只读查询 LSP 详细读者信息（含扩展属性）。</summary>
